@@ -26,6 +26,13 @@ and **drop-and-run** binaries where practical.
 | [`src/TrayIconAnim/`](src/TrayIconAnim) | POC 1 — animated tray icon |
 | [`src/TrayNudge/`](src/TrayNudge) | POC 2 — tray-anchored nudge overlay |
 | [`src/TrayPeek/`](src/TrayPeek) | POC 3 — playful character that peeks over the taskbar |
+| [`src/LottieView/`](src/LottieView) | Lottie viewer — render real `.json` Lotties via ThorVG (drag-drop / cycle) |
+| [`src/TrayLottiePeek/`](src/TrayLottiePeek) | Lottie "peek" — a Lottie sliced at the taskbar fold so its top half peeks over |
+| [`assets/lottie/`](assets/lottie) | Sample Lottie JSONs for testing (from Samsung/rlottie) |
+
+> The two ThorVG apps (`LottieView`, `TrayLottiePeek`) need the **ThorVG** static
+> lib, vendored via vcpkg (`vcpkg install thorvg:x64-windows-static`). Each has a
+> `build.ps1` that locates vcpkg + MSVC and produces a self-contained `/MT` exe.
 
 See [`docs/report.md`](docs/report.md) for findings, the Lottie-runtime
 comparison, the icon-vs-nudge trade-off, and how to run each POC.

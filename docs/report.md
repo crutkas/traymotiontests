@@ -205,16 +205,69 @@ nudge — closer to a desk-buddy than a status hint.
 
 ---
 
-## 6. Recommendation & next steps
+## 5½. ThorVG validation — real Lottie, end-to-end
+
+The recommendation to use **ThorVG** for a native Lottie pipeline is no longer
+theoretical — it's wired up and verified here against real `.json` Lotties.
+
+ThorVG 1.0.5 is vendored via vcpkg (`thorvg:x64-windows-static`, MIT, ~hundreds KB
+of code in a `/MT` exe). The render loop is tiny: `Animation::frame(f)` →
+`SwCanvas::draw/sync` → a premultiplied **ARGB8888** buffer that maps **byte-for-byte**
+onto both a Windows 32bpp DIB *and* `UpdateLayeredWindow`'s premultiplied BGRA —
+no channel swizzle, no intermediate copy. Two apps prove the two surfaces:
+
+### LottieView — a viewer to *see* the animations
+
+A standalone window that renders any Lottie over a checkerboard/white/dark
+backdrop, with cycle (`←/→/Space`), open (`O`), reload (`R`), background toggle
+(`B`), and drag-drop. Useful for auditing assets before you ship them. **~899 KB exe.**
+
+![LottieView rendering gears.json](../assets/lottie-frame.png)
+
+```powershell
+pwsh src\LottieView\build.ps1
+.\src\LottieView\out\LottieView.exe assets\lottie\gears.json
+```
+
+### TrayLottiePeek — the nudge, now Lottie-driven
+
+POC 2's fold trick (§4) fused with a real Lottie runtime: the square ThorVG canvas
+is **sliced at the taskbar's top edge** (`ABM_GETTASKBARPOS`), and only the rows
+above the fold are pushed through `UpdateLayeredWindow`, so the animation's **top
+half peeks over the bar while its bottom half stays below the fold**. An
+EaseOutBack rise → hold → EaseInCubic duck envelope drives the peek; the Lottie
+loops on its own clock underneath. Click-through, topmost, reduce-motion aware.
+**~890 KB exe.** Below is the actual top-half slice captured at mid-burst —
+`confetti.json` bursting up over the fold, particles clipped at the fold line:
+
+![TrayLottiePeek — confetti sliced at the fold](../assets/peek-split-frame.png)
+
+```powershell
+pwsh src\TrayLottiePeek\build.ps1
+.\src\TrayLottiePeek\out\TrayLottiePeek.exe   # peeks on launch / left-click / ~30s ambient
+```
+
+Right-click the tray icon for **Peek now**, **Next animation** (cycles all 9
+sample JSONs in `assets/lottie/`), an **Ambient** toggle, and **Quit**.
+
+**Takeaway:** the same ThorVG ARGB frame feeds the viewer's GDI blit and the
+overlay's layered present unchanged — exactly the shared pipeline §6 recommends.
+For a tray *icon* you'd add the one remaining adapter (ARGB → `HICON` via
+`CreateIconIndirect`) at ~10 FPS; the render half is identical.
+
+---
+
+## 6. Recommendation &amp; next steps
 
 1. **Lead with the nudge.** It's the high-fidelity, on-brand, low-effort win and
    matches DesktopGrass's calm-ambient design. POC 2 is the seed.
 2. **Keep the animated icon as ambient status**, not the headline feature —
    pixel-author its frames; reach for **ThorVG** only if you want one Lottie
    runtime feeding both surfaces.
-3. **If you adopt Lottie:** prototype `ThorVG SwCanvas → ARGB` into both pipelines
-   (`→ HICON` and `→ UpdateLayeredWindow`), measure load/render time and binary
-   size, and decide whether the tray frames stay hand-authored.
+3. **If you adopt Lottie:** ✅ done here — `ThorVG SwCanvas → ARGB` feeds both
+   LottieView (GDI blit) and TrayLottiePeek (`UpdateLayeredWindow`) unchanged.
+   The only piece left for the *icon* path is the `→ HICON` adapter; measure
+   load/render time per frame and decide whether tray frames stay hand-authored.
 4. **Harden the nudge** across Win10/Win11 taskbar positions, multi-monitor,
    mixed DPI, and the overflow-hidden-icon case; consider the DComp path if it
    ever needs effects or a longer life.
