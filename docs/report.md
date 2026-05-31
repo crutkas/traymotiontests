@@ -255,6 +255,45 @@ overlay's layered present unchanged — exactly the shared pipeline §6 recommen
 For a tray *icon* you'd add the one remaining adapter (ARGB → `HICON` via
 `CreateIconIndirect`) at ~10 FPS; the render half is identical.
 
+### TrayLottieIcon — the Lottie *state-transition* tray icon
+
+This closes the loop: the last adapter (`ARGB → HICON`) is wired up, so a Lottie
+now drives the **actual notification-area icon**. The model is the PowerToys one —
+**not a constant loop**. The icon rests on a static base; on a *state change*
+(scan done, update ready, module toggled) it plays a short Lottie **once** as the
+transition, then settles back. Each frame is ThorVG → composite-over-base →
+`CreateIconIndirect` → `Shell_NotifyIcon(NIM_MODIFY)` at ~30 FPS for the ~1–2 s
+the transition lasts (then the timer stops — zero idle cost). Old `HICON`s are
+destroyed on every swap. Honors reduce-motion (skips straight to the end state).
+**~893 KB exe.**
+
+The decisive lesson is about **design, not tech** — at 16–32 px the animation
+*content* makes or breaks it:
+
+`done.json` — a clean **blue-idle → green-checkmark** morph. This is the ideal
+"icon 1 → icon 2" transition and reads perfectly at icon size:
+
+![TrayLottieIcon — done.json blue→green check, 12 frames @ 32px](../assets/trayicon-done-strip.png)
+
+`confetti.json` (the "carnival") — mechanically identical, but **fine particle
+systems turn to sub-pixel specks** at tray size; you mostly see the base dot.
+Great for the *nudge* overlay above, wrong tool for a 32 px icon:
+
+![TrayLottieIcon — confetti.json, 12 frames @ 32px (specks)](../assets/trayicon-confetti-strip.png)
+
+```powershell
+pwsh src\TrayLottieIcon\build.ps1
+.\src\TrayLottieIcon\out\TrayLottieIcon.exe          # default: confetti ("carnival")
+.\src\TrayLottieIcon\out\TrayLottieIcon.exe assets\lottie\done.json   # the standout
+```
+
+Left-click = simulate an event; right-click for **Trigger state change**,
+**Next animation** (cycle all 9), an **Ambient demo** toggle, and **Quit**.
+
+**Rule of thumb for tray icons:** bold, high-contrast, single-shape morphs with a
+clear start/end state (check, toggle, badge, fill). Avoid scenes, particles, and
+fine detail — save those for the nudge/peek surfaces where you have real pixels.
+
 ---
 
 ## 6. Recommendation &amp; next steps
@@ -264,10 +303,12 @@ For a tray *icon* you'd add the one remaining adapter (ARGB → `HICON` via
 2. **Keep the animated icon as ambient status**, not the headline feature —
    pixel-author its frames; reach for **ThorVG** only if you want one Lottie
    runtime feeding both surfaces.
-3. **If you adopt Lottie:** ✅ done here — `ThorVG SwCanvas → ARGB` feeds both
-   LottieView (GDI blit) and TrayLottiePeek (`UpdateLayeredWindow`) unchanged.
-   The only piece left for the *icon* path is the `→ HICON` adapter; measure
-   load/render time per frame and decide whether tray frames stay hand-authored.
+3. **If you adopt Lottie:** ✅ done here — `ThorVG SwCanvas → ARGB` feeds all
+   three surfaces unchanged: LottieView (GDI blit), TrayLottiePeek
+   (`UpdateLayeredWindow`), and TrayLottieIcon (`CreateIconIndirect → HICON`).
+   The tray-icon path works; the gating factor is **animation design at 16–32 px**,
+   not the runtime — favor bold single-shape morphs (e.g. `done.json`) and play
+   them only on real state changes, never as a constant loop.
 4. **Harden the nudge** across Win10/Win11 taskbar positions, multi-monitor,
    mixed DPI, and the overflow-hidden-icon case; consider the DComp path if it
    ever needs effects or a longer life.

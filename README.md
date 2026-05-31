@@ -28,6 +28,7 @@ and **drop-and-run** binaries where practical.
 | [`src/TrayPeek/`](src/TrayPeek) | POC 3 — playful character that peeks over the taskbar |
 | [`src/LottieView/`](src/LottieView) | Lottie viewer — render real `.json` Lotties via ThorVG (drag-drop / cycle) |
 | [`src/TrayLottiePeek/`](src/TrayLottiePeek) | Lottie "peek" — a Lottie sliced at the taskbar fold so its top half peeks over |
+| [`src/TrayLottieIcon/`](src/TrayLottieIcon) | Lottie **state-transition tray icon** — plays a Lottie once on a state change, then rests (PowerToys-style) |
 | [`assets/lottie/`](assets/lottie) | Sample Lottie JSONs for testing (from Samsung/rlottie) |
 
 > The two ThorVG apps (`LottieView`, `TrayLottiePeek`) need the **ThorVG** static
