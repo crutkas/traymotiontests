@@ -25,6 +25,7 @@ and **drop-and-run** binaries where practical.
 | [`docs/research/`](docs/research) | Raw research notes feeding the report |
 | [`src/TrayIconAnim/`](src/TrayIconAnim) | POC 1 — animated tray icon |
 | [`src/TrayNudge/`](src/TrayNudge) | POC 2 — tray-anchored nudge overlay |
+| [`src/TrayPeek/`](src/TrayPeek) | POC 3 — playful character that peeks over the taskbar |
 
 See [`docs/report.md`](docs/report.md) for findings, the Lottie-runtime
 comparison, the icon-vs-nudge trade-off, and how to run each POC.

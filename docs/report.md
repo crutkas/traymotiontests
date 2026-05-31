@@ -176,6 +176,33 @@ pwsh src\TrayNudge\build.ps1
 > even when it's on screen. Verify the render with the `TRAYMOTION_DUMP` hook (as
 > above) rather than a screen grab.
 
+### POC 3 — Playful "peek" character · [`src/TrayPeek`](../src/TrayPeek)
+
+A more playful, PowerToys-flavored take: a little mascot that pops up from
+*behind* the taskbar and **peeks over the top edge** near the tray — rising with
+a bouncy overshoot, glancing left and right (pupils track), blinking, then
+ducking back down.
+
+- The "peeking over the edge" illusion comes from anchoring the window's **bottom
+  edge to the taskbar's top line** (`ABM_GETTASKBARPOS`), so the body is clipped
+  away and only the head clears the bar.
+- Same overlay tech as POC 2 (Direct2D → premultiplied WIC → `UpdateLayeredWindow`),
+  click-through, topmost, non-activating, per-monitor-v2 DPI, reduce-motion aware.
+- Peeks on launch, on left-click, and ambiently ~every 30 s. Right-click the icon
+  for "Peek now", an "Ambient peeks" toggle, and Quit.
+- **Measured: ~125 KB exe**, only system libs.
+
+  ![peek character](../assets/peek-frame.png)
+
+```powershell
+pwsh src\TrayPeek\build.ps1
+.\src\TrayPeek\out\TrayPeek.exe
+```
+
+This is the direction to reach for if you want **personality** (a mascot,
+seasonal costumes, reactions to events) rather than the calm utility of the
+nudge — closer to a desk-buddy than a status hint.
+
 ---
 
 ## 6. Recommendation & next steps
