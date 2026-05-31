@@ -1,0 +1,194 @@
+# TrayMotion — Motion for Windows System-Tray Apps
+
+*A lead-dev + motion-design report, with two working proofs-of-concept.*
+
+This report answers two questions you posed:
+
+1. What are the current Lottie-style animation systems, and **could one drive a
+   system-tray icon**? What is actually possible animating a tray icon at all?
+2. Could we instead do a **DesktopGrass-style "nudge"** — a small animated thing
+   that pops up where the system tray is?
+
+Short answer: **do the nudge.** The tray icon *can* be animated and a Lottie
+runtime *can* technically feed it, but the 16-pixel canvas and ~10 FPS ceiling
+cap how good it can ever look. The nudge has none of those limits — full vector
+fidelity, 60 FPS, any size/color — and it matches the calm, ambient DesktopGrass
+philosophy. Both are prototyped here and both run.
+
+Backing research notes: [`research/r1-vector-runtimes.md`](research/r1-vector-runtimes.md),
+[`research/r2-trayicon-animation.md`](research/r2-trayicon-animation.md),
+[`research/r3-tray-nudge.md`](research/r3-tray-nudge.md).
+
+---
+
+## 1. Can you animate a system-tray icon? Yes — by frame-swapping
+
+There is **no native vector/animation API** for the notification area. The only
+mechanism is: keep one notification-icon identity and repeatedly call
+`Shell_NotifyIcon(NIM_MODIFY)` with a different `HICON` each frame. You build
+each `HICON` from a pixel buffer via `CreateIconIndirect`, and you must
+`DestroyIcon` them (GDI handle leaks happen fast at animation cadence — so
+**pre-render the loop and cache the handles**, never allocate per tick).
+
+**The hard ceilings:**
+
+| Constraint | Reality |
+| --- | --- |
+| Frame rate | ~**10 FPS (100 ms)** is the safe ceiling; 12–15 FPS in short bursts; >20 FPS risks flicker, CPU/GDI churn, taskbar repaint cost, and icon dropout on some configs. |
+| Size | **16 px** at 100% DPI (20/24/32 at higher DPI). Thin strokes, gradients, and multi-part motion just disappear or shimmer. |
+| Visibility | New icons land in the **overflow flyout** by default; only the user can promote them. Animating while hidden is wasted work. |
+| Good citizenship | Must honor `SPI_GETCLIENTAREAANIMATION` (reduce-motion), stop when idle/on battery, and never become an attention-seeking loop. |
+
+So a tray-icon animation should communicate **"alive / status changed,"** not
+play a cinematic. Think OneDrive's sync arrows: small, slow, meaningful, then
+back to a static state.
+
+## 2. The Lottie / vector-runtime landscape — and the tray-icon question
+
+"Lottie on native Windows" means a **render-to-bitmap** runtime: parse the Lottie
+JSON, render a frame into an RGBA buffer, and then *you* decide what to do with
+those pixels (→ `HICON` for the tray, or → a layered/DComp surface for a nudge).
+
+| Runtime | Format | License | Footprint | Tiny tray icon | Larger nudge |
+| --- | --- | --- | --- | --- | --- |
+| **ThorVG** | Lottie/SVG | **MIT** | Smallest serious native option | **Best candidate** | **Best lightweight candidate** |
+| rlottie | Lottie | MIT* (verify fork) | sub-MB–low-MB | Good (CPU buffer) | Good for simple loops |
+| Skottie (Skia) | Lottie | BSD-3 | Many MB–tens of MB | Poor unless Skia already in-process | High fidelity but heavy |
+| Rive | `.riv` (not Lottie) | MIT | Backend-dependent | Poor default | Good only if you adopt Rive assets |
+| WinUI `AnimatedVisualPlayer` / LottieGen | Lottie → Composition | MIT | WinUI/Win2D stack | Poor (no clean RGBA frame) | Good *inside* a WinUI surface |
+| dotLottie / lottie-web | package / web | MIT | WebView/Electron | Poor | Only if already using WebView |
+
+**Can a Lottie runtime drive a tray icon?** *Technically yes:*
+`Lottie JSON → render frame to RGBA → DIB/HBITMAP → CreateIconIndirect → NIM_MODIFY`.
+The pragmatic version pre-renders ~24 frames once and cycles cached `HICON`s
+(raw pixels for 24 frames at 24×24 is ~55 KB). But the **legibility problem is
+visual, not technical** — a Lottie authored for 200 px collapses at 16 px. So
+even if you ship a runtime, you'd often hand-author the tray frames anyway.
+
+**Recommendation for the icon:** for a 16 px loop, the most pragmatic baseline is
+**no third-party runtime** — pre-render PNG/ICO frames (or generate them
+procedurally) and cache `HICON`s. *If* you want one runtime spanning both icon
+and nudge, choose **ThorVG** (MIT, tiny, vcpkg, direct `SwCanvas::target()` ARGB
+buffer that drops straight into both pipelines).
+
+## 3. The "nudge" alternative (recommended)
+
+A nudge is a tiny, **click-through, topmost, non-activating, per-pixel-alpha**
+overlay anchored to the notification area that plays a brief calm animation and
+fades — exactly DesktopGrass's overlay shape, shrunk and parked by the tray.
+
+**Locating the tray** (most reliable → fallback):
+1. `Shell_NotifyIconGetRect` for *your own* icon — tracks taskbar side, DPI, alignment.
+2. `FindWindow("Shell_TrayWnd")` → `FindWindowEx(..,"TrayNotifyWnd")` → `GetWindowRect`.
+3. `SHAppBarMessage(ABM_GETTASKBARPOS)` for the taskbar edge + `MonitorFromRect` for the monitor.
+
+**Rendering — two paths:**
+
+| Path | When |
+| --- | --- |
+| **`UpdateLayeredWindow`** (per-pixel-alpha DIB) | Simplest & robust for a small, <2 s popup. No swap-chain/device-loss bookkeeping. **Used by the POC.** |
+| **DirectComposition + Direct2D** | Smoother GPU compositing; matches DesktopGrass; worth it for long-lived or effect-heavy overlays. |
+
+Click-through is layered defense: `WS_EX_LAYERED | WS_EX_TRANSPARENT |
+WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`, plus returning
+`HTTRANSPARENT` from `WM_NCHITTEST`.
+
+### Why the nudge wins for this product
+
+| | Animated tray icon | Tray nudge |
+| --- | --- | --- |
+| Canvas | 16 px | Any size (POC uses 116 dip) |
+| Frame rate | ~10 FPS ceiling | 60 FPS |
+| Fidelity | Bold silhouette only | Full vector, color, easing |
+| Intrusiveness | Lowest (ambient status) | Low but visible (a "peek") |
+| Positioning | Free (it *is* the icon) | Must locate tray across Win10/11/edges |
+| Fit with DesktopGrass | OK | **Native fit** — same overlay tech & calm philosophy |
+
+A polished product can **combine** them: an animated icon for persistent ambient
+status, and a nudge for rare moments of emphasis.
+
+---
+
+## 4. Motion design notes
+
+The nudge should feel like *an object breathing into view*, not an alert toast.
+The POC implements this edge-aware choreography (rises from whichever side the
+taskbar is on), and snaps/skips it under reduce-motion:
+
+| Phase | Duration | Transform / opacity | Easing |
+| --- | ---: | --- | --- |
+| Pop / peek | 320 ms | opacity 0→1, scale 0.96→1.0, slide ~10 px toward rest | cubic-out |
+| Settle | 150 ms | barely-perceptible 1–2 px overshoot → rest | soft damped |
+| Hold | ~1.0 s | stable, ≤1 px breathing | sine |
+| Fade | 550 ms | opacity 1→0, drift a few px back toward the tray | ease-in-out |
+
+Principles: keep total travel small (6–12 px), favor **opacity + shape morph over
+translation** (calmer at high DPI), cap lifetime ~2 s, avoid saturated red/orange
+unless signalling urgency, and never animate during full-screen/presenting.
+
+For the **tray icon**, the same restraint at 16 px: animate 1–2 large elements,
+high contrast in light/dark/high-contrast, phase/pulse over fine rotation.
+
+---
+
+## 5. The proofs-of-concept
+
+Both are native C++/Win32, statically linked (`/MT`) — **single-exe, drop-and-run,
+no runtime install.** Each has a `build.ps1` (locates MSVC via `vswhere`).
+
+### POC 1 — Animated tray icon · [`src/TrayIconAnim`](../src/TrayIconAnim)
+
+- A calm "breathing ring" with a slowly orbiting accent dot, **generated
+  procedurally** into 32-bit ARGB buffers → 24 cached `HICON`s, cycled at ~11 FPS
+  via `NIM_MODIFY`.
+- Honors reduce-motion (`SPI_GETCLIENTAREAANIMATION`) → static frame, no timer.
+  Tray menu pauses/resumes; `DestroyIcon` cleanup on exit.
+- The `GenerateProceduralFrame()` function is the **seam**: swap it for a
+  `ThorVG`/`rlottie` Lottie→RGBA renderer and nothing else changes.
+- **Measured: ~113 KB exe**, zero dependencies.
+
+```powershell
+pwsh src\TrayIconAnim\build.ps1
+.\src\TrayIconAnim\out\TrayIconAnim.exe   # right-click tray icon for menu
+```
+
+### POC 2 — Tray "nudge" · [`src/TrayNudge`](../src/TrayNudge)
+
+- An on-theme **sprout** (DesktopGrass nod) grows and unfurls in a soft rounded
+  card, then settles and fades. Drawn with **Direct2D** into a premultiplied-BGRA
+  WIC bitmap, presented via `UpdateLayeredWindow(ULW_ALPHA)`.
+- Click-through, topmost, non-activating; anchored above the tray via
+  `Shell_NotifyIconGetRect` with `ABM_GETTASKBARPOS` edge-awareness; per-monitor-v2
+  DPI; reduce-motion fallback; ambient nudge ~every 45 s + on left-click.
+- A verified render frame (env `TRAYMOTION_DUMP=<path>` dumps one to PNG):
+
+  ![nudge frame](../assets/nudge-frame.png)
+
+- **Measured: ~141 KB exe**, only system libs (`d2d1`, `windowscodecs`).
+
+```powershell
+pwsh src\TrayNudge\build.ps1
+.\src\TrayNudge\out\TrayNudge.exe   # nudges on launch, on click, and ambiently
+```
+
+> Capture caveat: `Graphics.CopyFromScreen` does **not** reliably grab a
+> DWM-composited layered window, so screenshots of the live nudge can look empty
+> even when it's on screen. Verify the render with the `TRAYMOTION_DUMP` hook (as
+> above) rather than a screen grab.
+
+---
+
+## 6. Recommendation & next steps
+
+1. **Lead with the nudge.** It's the high-fidelity, on-brand, low-effort win and
+   matches DesktopGrass's calm-ambient design. POC 2 is the seed.
+2. **Keep the animated icon as ambient status**, not the headline feature —
+   pixel-author its frames; reach for **ThorVG** only if you want one Lottie
+   runtime feeding both surfaces.
+3. **If you adopt Lottie:** prototype `ThorVG SwCanvas → ARGB` into both pipelines
+   (`→ HICON` and `→ UpdateLayeredWindow`), measure load/render time and binary
+   size, and decide whether the tray frames stay hand-authored.
+4. **Harden the nudge** across Win10/Win11 taskbar positions, multi-monitor,
+   mixed DPI, and the overflow-hidden-icon case; consider the DComp path if it
+   ever needs effects or a longer life.
+5. **Always** gate motion on reduce-motion and suppress during full-screen/focus.

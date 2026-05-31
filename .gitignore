@@ -1,0 +1,28 @@
+# Build output
+out/
+bin/
+obj/
+Debug/
+Release/
+x64/
+x86/
+*.user
+*.aps
+*.pdb
+*.ilk
+*.exe
+*.obj
+*.idb
+
+# .NET
+publish/
+*.nupkg
+
+# VS / tooling
+.vs/
+*.VC.db
+*.VC.opendb
+
+# OS
+Thumbs.db
+desktop.ini
